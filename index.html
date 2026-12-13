@@ -33,7 +33,7 @@ button[aria-pressed=true],#save{background:var(--acc);border-color:var(--acc);co
 #look{font-size:20px;font-weight:600}
 dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 dl div{background:var(--card);border-radius:18px;padding:14px}
-dd{font:700 26px/1.15 "Barlow Condensed",sans-serif}
+dd{white-space:pre-line;font:700 26px/1.15 "Barlow Condensed",sans-serif}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 #eng{margin:2px 0 4px;font-weight:600}
 svg{display:block;width:100%;touch-action:pan-y}
@@ -63,7 +63,7 @@ footer{margin-top:18px;font-size:14px}
    <dl>
     <div><dt id="trend">Höhe</dt><dd id="alt"></dd></div>
     <div><dt>Entfernung</dt><dd id="dist"></dd></div>
-    <div><dt>Tempo</dt><dd id="spd"></dd></div>
+    <div><dt>Groundspeed</dt><dd id="spd"></dd></div>
     <div><dt>Flugzeug</dt><dd id="type"></dd></div>
    </dl>
    <div class="card">
@@ -269,7 +269,7 @@ function paint(){
  $('pick').hidden=!p;
  if(p){
   const f=direct(p,routes[callsign(p)]),a=f?.origin?.iata_code||p.route?.from_iata||'?',b=f?.destination?.iata_code||p.route?.to_iata||'?';
-  $('pick').innerHTML=`<b>${esc(operator(p)||callsign(p)||p.r||'Unbekannt')}</b><p>${esc(callsign(p))} ${esc(a)} → ${esc(b)}</p><p class="muted">${esc(TYPES[p.t]||p.t||'')}, ${de(p.d,1)} km${p.h==null?'':', '+de(Math.round(p.h/10)*10)+' m hoch'}</p>`;
+  $('pick').innerHTML=`<b>${esc(operator(p)||callsign(p)||p.r||'Unbekannt')}</b><p>${esc(callsign(p))} ${esc(a)} → ${esc(b)}</p><p class="muted">${esc(TYPES[p.t]||p.t||'')}, ${de(p.d,1)} km${p.h==null?'':', '+de(p.alt_baro)+' ft / '+de(Math.round(p.h/10)*10)+' m'}</p>`;
  }
  $('auto').hidden=!sel;
  if(!p){$('route').innerHTML='';$('title').textContent='Freier Himmel';$('sub').textContent=`Gerade kein Flugzeug im Umkreis von ${R} km.`;return}
@@ -292,9 +292,9 @@ function paint(){
  $('jp').hidden=!p.r;
  $('jp').href='https://www.jetphotos.com/registration/'+encodeURIComponent(p.r||'');
  $('trend').textContent=p.baro_rate>300?'Höhe, steigt ↑':p.baro_rate<-300?'Höhe, sinkt ↓':'Höhe';
- $('alt').textContent=p.h==null?'unbekannt':de(Math.round(p.h/10)*10)+' m';
+ $('alt').textContent=p.h==null?'unbekannt':de(p.alt_baro)+' ft\n'+de(Math.round(p.h/10)*10)+' m';
  $('dist').textContent=de(p.d,1)+' km';
- $('spd').textContent=p.gs!=null?de(p.gs*1.852)+' km/h':'unbekannt';
+ $('spd').textContent=p.gs!=null?de(p.gs)+' kt\n'+de(p.gs*1.852)+' km/h':'unbekannt';
 }
 async function routeFor(p){
  const cs=p&&callsign(p);
