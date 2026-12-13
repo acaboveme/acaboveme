@@ -76,7 +76,7 @@ footer{margin-top:18px;font-size:14px}
  </section>
  <section id="map" hidden>
   <div class="card"><svg id="sky" viewBox="-115 -115 230 230" aria-label="Himmelskarte"></svg><div class="row" style="align-items:center"><button id="minus" aria-label="Herauszoomen">−</button><button id="plus" aria-label="Hineinzoomen">+</button><button id="five">10 km</button><span id="range" class="muted"></span></div>
-  <p class="muted">Norden ist oben. Weiße Linien sind Runways. Schwache Flugzeuge am Rand sind weiter entfernt.</p><p id="rwinfo" class="muted"></p></div>
+  <p class="muted">Norden ist oben. Runways: grün = Starts, rot = Landungen, weiß = beides oder noch nichts beobachtet. Schwache Flugzeuge am Rand sind weiter entfernt.</p><p id="rwinfo" class="muted"></p></div>
   <div id="pick" class="card" hidden></div>
   <div id="list"></div>
  </section>
@@ -288,16 +288,38 @@ function profile(p,f){
 }
 const current=()=>planes.find(p=>p.hex===sel)||planes[0];
 let range=10,runways=[];
+const usage={};
+const rwKey=r=>r.id+'|'+r.p.map(v=>v.toFixed(2)).join();
+function watchRunways(){
+ for(const p of planes){
+  if(typeof p.alt_baro!=='number'||p.alt_baro>4000||p.track==null||!(Math.abs(p.baro_rate)>200))continue;
+  const x=p.d*Math.sin(p.az*Math.PI/180),y=p.d*Math.cos(p.az*Math.PI/180);
+  let best=null,min=.3;
+  for(const r of runways){
+   const[x1,y1,x2,y2]=r.p,len=Math.hypot(x2-x1,y2-y1);
+   if(!len)continue;
+   const ux=(x2-x1)/len,uy=(y2-y1)/len,cx=x-(x1+x2)/2,cy=y-(y1+y2)/2;
+   const along=cx*ux+cy*uy,side=Math.abs(cx*uy-cy*ux);
+   const off=Math.abs((p.track-Math.atan2(ux,uy)*180/Math.PI+540)%180);
+   if(Math.min(off,180-off)<12&&Math.abs(along)<len/2+10&&side<min){min=side;best=r}
+  }
+  if(best)(usage[rwKey(best)]??={})[p.baro_rate>0?'dep':'arr']=Date.now();
+ }
+}
+function rwColor(r){
+ const u=usage[rwKey(r)]||{},on=t=>t&&Date.now()-t<9e5;
+ return on(u.dep)===on(u.arr)?'#fff':on(u.dep)?'#3ddc84':'#ff5a5a';
+}
 function sky(p){
  const k=100/range;
  let s='<circle r="100" fill="#07182d" stroke="#5d87b3"/>';
  for(const d of[1,2,5,10,20,50,100])if(d<=range&&d>=range/8)s+=`<circle r="${d*k}" fill="none" stroke="${d===10?'#7aa2ff':'#ffffff30'}"/><text x="3" y="${d*k-3}" fill="#a9c6e3" font-size="8">${d} km</text>`;
  [['N',0,-104],['O',108,4],['S',0,112],['W',-108,4]].forEach(([t,x,y])=>s+=`<text x="${x}" y="${y}" text-anchor="middle" fill="#8793a8" font-size="11">${t}</text>`);
- s+='<clipPath id="clip"><circle r="100"/></clipPath><g clip-path="url(#clip)" stroke="#fff" stroke-linecap="round">';
+ s+='<clipPath id="clip"><circle r="100"/></clipPath><g clip-path="url(#clip)" stroke-linecap="round">';
  const names={};
  for(const r of runways){
   const[x1,y1,x2,y2]=r.p;
-  s+=`<line x1="${x1*k}" y1="${-y1*k}" x2="${x2*k}" y2="${-y2*k}" stroke-width="3"/>`;
+  s+=`<line x1="${x1*k}" y1="${-y1*k}" x2="${x2*k}" y2="${-y2*k}" stroke="${rwColor(r)}" stroke-width="3"/>`;
   names[r.id]??=[(x1+x2)/2,(y1+y2)/2];
  }
  s+='</g>';
@@ -393,7 +415,7 @@ async function load(){
   if(!r.ok)throw new Error(r.status);
   planes=((await r.json()).ac||[]).filter(p=>p.lat!=null&&p.alt_baro!=='ground').map(locate).sort((a,b)=>a.d-b.d);
   if(!planes.some(p=>p.hex===sel))sel=null;
-  record();paint();routeFor(current());
+  record();watchRunways();paint();routeFor(current());
   $('status').textContent='Stand '+new Date().toLocaleTimeString('de');
  }catch(e){
   const bad=/^(401|403)$/.test(e.message);
