@@ -66,6 +66,7 @@ footer{margin-top:18px;font-size:14px}
     <div><dt>Groundspeed</dt><dd id="spd"></dd></div>
     <div><dt>Flugzeug</dt><dd id="type"></dd></div>
    </dl>
+   <div class="card"><p class="muted">Höhenprofil</p><svg id="prof" viewBox="0 0 340 160" role="img" aria-label="Flughöhe über der Strecke"></svg><p id="profnote" class="muted" style="font-size:13px"></p></div>
    <div class="card">
     <p class="muted">Triebwerke</p><p id="eng"></p>
     <div class="row"><a id="go" class="chip" target="_blank" rel="noopener">Bei Google suchen</a><button id="edit">Selbst eintragen</button></div>
@@ -209,6 +210,50 @@ function showPhoto(p){
  $('plink').href=f.link;
  $('pcred').textContent='Foto: '+f.photographer+' / Planespotters.net';
 }
+const hist={};
+const kmAB=(y1,x1,y2,x2)=>Math.hypot((y2-y1)*111.2,(((x2-x1+540)%360)-180)*111.2*Math.cos((y1+y2)*Math.PI/360));
+function record(){
+ for(const p of planes){
+  if(typeof p.alt_baro!=='number')continue;
+  const h=hist[p.hex]??=[],l=h[h.length-1];
+  if(l&&Date.now()-l.t>9e5)h.length=0;
+  h.push({lat:p.lat,lon:p.lon,ft:p.alt_baro,t:Date.now()});
+  if(h.length>600)h.shift();
+ }
+}
+function profile(p,f){
+ const h=hist[p.hex]||[],a=f?.origin,b=f?.destination;
+ if(!h.length){$('prof').innerHTML='';$('profnote').textContent='Keine Höhendaten.';return}
+ const route=a?.latitude!=null&&b?.latitude!=null;
+ let total,pts;
+ if(route){
+  total=kmAB(a.latitude,a.longitude,b.latitude,b.longitude)||1;
+  pts=h.map(q=>{const o=kmAB(a.latitude,a.longitude,q.lat,q.lon),z=kmAB(b.latitude,b.longitude,q.lat,q.lon);return[o/(o+z||1)*total,q.ft]});
+ }else{
+  let d=0;
+  pts=h.map((q,i)=>{if(i)d+=kmAB(h[i-1].lat,h[i-1].lon,q.lat,q.lon);return[d,q.ft]});
+  total=Math.max(d,10);
+ }
+ const top=Math.max(10000,Math.ceil(Math.max(...pts.map(q=>q[1]))/10000)*10000);
+ const X=d=>46+d/total*282,Y=v=>128-Math.max(0,v)/top*112;
+ const line=(l,extra)=>`<polyline points="${l.map(q=>X(q[0])+','+Y(q[1])).join(' ')}" fill="none" stroke="var(--acc)" stroke-width="2.5" ${extra}/>`;
+ let g='';
+ for(const v of[0,top/2,top])g+=`<line x1="46" x2="328" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="40" y="${Y(v)+3}" text-anchor="end" font-size="10" fill="var(--mut)">${de(v)}</text>`;
+ g+='<text x="4" y="10" font-size="10" fill="var(--mut)">ft</text>';
+ const first=pts[0],now=pts[pts.length-1];
+ if(route){
+  const ramp=Math.min(200,total*.4),dash='stroke-dasharray="4 4" opacity=".55"';
+  g+=line([[0,0],...(first[0]>ramp?[[ramp,first[1]]]:[]),first],dash);
+  g+=line([now,...(now[0]<total-ramp?[[total-ramp,now[1]]]:[]),[total,0]],dash);
+ }
+ g+=line(pts,'');
+ g+=`<path transform="translate(${X(now[0])} ${Y(now[1])}) rotate(90) scale(1.2)" d="M0-8 2-2 8 2 2 2 1 6 3 8-3 8-1 6-2 2-8 2-2-2Z" fill="var(--ink)"/>`;
+ const label=(x,t,anchor)=>`<text x="${x}" y="145" text-anchor="${anchor}" font-size="11" fill="var(--mut)">${esc(t)}</text>`;
+ g+=label(46,route?a.iata_code:'0 km','start')+label(328,route?b.iata_code:de(total)+' km','end');
+ if(route)g+=label(187,de(total)+' km','middle');
+ $('prof').innerHTML=g;
+ $('profnote').textContent=route?'Durchgezogen: seit dem Öffnen beobachtet. Gestrichelt: geschätzt.':'Strecke unbekannt, daher nur der seit dem Öffnen beobachtete Verlauf.';
+}
 const current=()=>planes.find(p=>p.hex===sel)||planes[0];
 let range=10,runways=[];
 function sky(p){
@@ -281,6 +326,7 @@ function paint(){
  const high=p.el>60?'fast über dir':p.el>25?'halb hoch am Himmel':p.el>10?'tief am Himmel':'knapp über dem Horizont';
  $('look').textContent=p.h==null?`Schau nach ${p.dir}.`:`Schau nach ${p.dir}, ${high} (${de(p.el)}°).`;
  turn();
+ profile(p,f);
  $('type').textContent=TYPES[p.t]||p.t||'unbekannt';
  $('eng').textContent=engine(p);
  $('edit').hidden=!p.r;
@@ -315,7 +361,7 @@ async function load(){
   if(!r.ok)throw new Error(r.status);
   planes=((await r.json()).ac||[]).filter(p=>p.lat!=null&&p.alt_baro!=='ground').map(locate).sort((a,b)=>a.d-b.d);
   if(!planes.some(p=>p.hex===sel))sel=null;
-  paint();routeFor(current());
+  record();paint();routeFor(current());
   $('status').textContent='Stand '+new Date().toLocaleTimeString('de');
  }catch(e){
   const bad=/^(401|403)$/.test(e.message);
