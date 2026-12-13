@@ -66,7 +66,7 @@ footer{margin-top:18px;font-size:14px}
     <div><dt>Groundspeed</dt><dd id="spd"></dd></div>
     <div><dt>Flugzeug</dt><dd id="type"></dd></div>
    </dl>
-   <div class="card"><p class="muted">Höhenprofil</p><svg id="prof" viewBox="0 0 340 160" role="img" aria-label="Flughöhe über der Strecke"></svg><p id="profnote" class="muted" style="font-size:13px"></p></div>
+   <div class="card"><p class="muted">Höhenprofil</p><svg id="prof" viewBox="0 0 340 180" role="img" aria-label="Flughöhe über der Strecke"></svg><p id="profnote" class="muted" style="font-size:13px"></p></div>
    <div class="card">
     <p class="muted">Triebwerke</p><p id="eng"></p>
     <div class="row"><a id="go" class="chip" target="_blank" rel="noopener">Bei Google suchen</a><button id="edit">Selbst eintragen</button></div>
@@ -174,7 +174,31 @@ function plausible(p,f){
  const all=km(a.latitude,a.longitude,b.latitude,b.longitude);
  return km(p.lat,p.lon,a.latitude,a.longitude)+km(p.lat,p.lon,b.latitude,b.longitude)<all*1.25+150;
 }
+const seen={};
+function localAirport(p){
+ const x=p.d*Math.sin(p.az*Math.PI/180),y=p.d*Math.cos(p.az*Math.PI/180);
+ let best=null,min=12;
+ for(const r of runways){
+  const mx=(r.p[0]+r.p[2])/2,my=(r.p[1]+r.p[3])/2,d=Math.hypot(mx-x,my-y);
+  if(d<min){min=d;best={id:r.id,lat:pos.a+my/111.2,lon:pos.o+mx/(111.2*Math.cos(pos.a*Math.PI/180))}}
+ }
+ if(!best)return null;
+ const k=AP.find(a=>kmAB(best.lat,best.lon,+a[2],+a[3])<6);
+ return{iata_code:k?k[0]:best.id,municipality:k?k[1]:'Flughafen '+best.id,latitude:best.lat,longitude:best.lon};
+}
 function direct(p,f){
+ if(typeof p.alt_baro==='number'&&p.alt_baro<1000&&p.d<30&&p.baro_rate){
+  const here=localAirport(p);
+  if(here)seen[p.hex]={here,side:p.baro_rate<0?'destination':'origin',t:Date.now()};
+ }
+ const m=seen[p.hex];
+ if(!m||Date.now()-m.t>18e5)return guess(p,f);
+ const same=a=>a?.latitude!=null&&kmAB(a.latitude,a.longitude,m.here.latitude,m.here.longitude)<8;
+ const code=[p.route?.from_iata,p.route?.to_iata].find(c=>c&&c!==m.here.iata_code);
+ const other=[f?.origin,f?.destination].find(a=>a&&!same(a)&&(same(f.origin)||same(f.destination)))||{iata_code:code||'?',municipality:code?'':'unbekannt'};
+ return m.side==='destination'?{...f,origin:other,destination:m.here,local:'Ziel'}:{...f,origin:m.here,destination:other,local:'Start'};
+}
+function guess(p,f){
  if(!plausible(p,f))return null;
  const a=f?.origin,b=f?.destination;
  if(a?.latitude==null||b?.latitude==null)return f;
@@ -189,6 +213,7 @@ function direct(p,f){
  return wrong?{...f,origin:b,destination:a,swapped:true}:f;
 }
 function routeNote(p,f){
+ if(f?.local)return f.local+' aus dem Flug unter 1000 ft erkannt';
  const r=p.route,a=f?.origin?.iata_code,b=f?.destination?.iata_code;
  if(a&&r?.from_iata)return r.from_iata===a&&r.to_iata===b?'Strecke von zwei Quellen bestätigt':'Strecke unsicher, beobachtet wurde '+r.from_iata+' → '+r.to_iata;
  return a||r?'Strecke unbestätigt':'keine passende Strecke';
@@ -251,8 +276,15 @@ function profile(p,f){
  const label=(x,t,anchor)=>`<text x="${x}" y="145" text-anchor="${anchor}" font-size="11" fill="var(--mut)">${esc(t)}</text>`;
  g+=label(46,route?a.iata_code:'0 km','start')+label(328,route?b.iata_code:de(total)+' km','end');
  if(route)g+=label(187,de(total)+' km','middle');
+ const clock=t=>new Date(t).toLocaleTimeString('de',{hour:'2-digit',minute:'2-digit'});
+ const sub=(x,t,anchor)=>`<text x="${x}" y="160" text-anchor="${anchor}" font-size="11" fill="var(--ink)">${t}</text>`;
+ const end=h[h.length-1].t,v=(p.gs||0)*1.852/36e5;
+ if(route){
+  if(v)g+=sub(46,'ab ≈'+clock(end-now[0]/v),'start')+sub(328,'an ≈'+clock(end+(total-now[0])/v),'end');
+  g+=`<text x="187" y="175" text-anchor="middle" font-size="11" fill="var(--mut)">jetzt ${clock(end)}</text>`;
+ }else g+=sub(46,clock(h[0].t),'start')+sub(328,clock(end),'end');
  $('prof').innerHTML=g;
- $('profnote').textContent=route?'Durchgezogen: seit dem Öffnen beobachtet. Gestrichelt: geschätzt.':'Strecke unbekannt, daher nur der seit dem Öffnen beobachtete Verlauf.';
+ $('profnote').textContent=route?'Durchgezogen: beobachtet. Gestrichelt und Zeiten mit ≈: geschätzt.':'Strecke unbekannt, daher nur der seit dem Öffnen beobachtete Verlauf.';
 }
 const current=()=>planes.find(p=>p.hex===sel)||planes[0];
 let range=10,runways=[];
